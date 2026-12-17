@@ -1,6 +1,117 @@
-# MediAgent：社團多平台貼文同步發佈服務
+# MediAgent
 
-> Multi-platform Post Sync & Scheduling Service for Student Clubs
+> 社團多平台貼文同步發佈服務 · Multi-platform Post Sync & Scheduling Service for Student Clubs
+
+社團幹部寫一次貼文，就能立即或依排程同步發佈到 Threads、Instagram、Discord，並查看每個平台的發佈結果。
+
+這個 repo 是小組專案的原型，用來驗證 [`docs/`](docs/) 與 [`spec/`](spec/) 的設計，設計決策見 [foundation-plan](docs/foundation-plan.md)。
+
+- **正式環境：** <https://mediagent-lab.onrender.com>（Render + Neon 免費方案）
+- **狀態：** 規格的 452 個驗收例子通過 447 個；2026-11-22 已在正式環境實測三個平台的連結、帶圖發文與排程
+
+## 功能
+
+- **帳號與權限：** 管理員建立幹部帳號，分為管理員、發佈者、撰稿者；連續登入失敗鎖定、IP 限流
+- **平台帳號：** Discord 以 Webhook 連結；Threads、Instagram 以平台授權連結
+- **貼文：** 草稿、附一張 JPEG、預覽各平台的樣子（Instagram 比例不符時自動裁切）、複製為新草稿
+- **發佈：** 立即發佈、排程、只重送失敗平台的重試、逾時恢復，設計上避免重複發文
+- **紀錄：** 每個平台的發佈結果與變更歷程、稽核紀錄
+
+| 部分 | 技術 |
+|---|---|
+| 後端 | Python、FastAPI、SQLAlchemy、Alembic、PostgreSQL |
+| 前端 | Vue 3、Vite、TypeScript、Element Plus、TanStack Query |
+| 測試 | pytest、pytest-bdd、Vitest、Playwright |
+| 部署 | Docker、Render、Neon（PostgreSQL 與 Object Storage）、GitHub Actions |
+
+## 本機啟動
+
+需要 Docker Desktop。
+
+```bash
+docker compose up --build -d
+```
+
+```bash
+docker compose exec api python -m seeds.seed_dev
+```
+
+第二個指令建立管理員、發佈者、撰稿者三個開發用帳號，並印出密碼。接著打開 <http://localhost:8000/>，用 `admin@club.test` 登入；API 文件在 <http://localhost:8000/docs>。
+
+要連結平台帳號時，把 `.env.example` 複製成 `.env`，填入 `CREDENTIAL_ENCRYPTION_KEYS`（產生方式寫在檔案裡），再重新啟動。
+
+| 平台 | 本機怎麼連結 |
+|---|---|
+| Discord | 在「平台帳號」頁貼上頻道的 Webhook 網址 |
+| Threads | `.env` 填 `THREADS_APP_ID`、`THREADS_APP_SECRET`、`OAUTH_REDIRECT_BASE_URL=https://localhost:8443`，用 `docker compose --profile oauth up -d` 一起啟動本機 HTTPS 代理，再到「平台帳號」頁連結 |
+| Instagram | Meta 不接受 localhost 回呼網址，只能在正式環境連結；本機用 `PLATFORM_MODE=mock` 模擬 |
+
+Threads、Instagram 由平台自己下載圖片，所以帶圖發文需要公開的 https 圖片網址；正式環境把圖片放在 Neon Object Storage。
+
+## 測試
+
+**後端**（需要 `docker compose up -d db`，不會連到真實平台）：
+
+```bash
+python -m pip install -r requirements-dev.txt && python -m pytest -q
+```
+
+`tests/bdd/` 以 pytest-bdd 執行 `spec/features/` 的 452 個例子：447 個通過；4 個是規格例子互相衝突，標為預期失敗（見 [spec-issues](docs/spec-issues.md)）；1 個需要非同步測試才能觀察，先略過。
+
+**前端**（Node 24）：
+
+```bash
+cd frontend && corepack enable && pnpm install && pnpm typecheck && pnpm test
+```
+
+開發時在 `frontend/` 執行 `pnpm dev`，打開 <http://localhost:5173/>。後端 API 改了之後，用 `pnpm gen:api` 重新產生前端型別。
+
+**E2E**：Playwright 跑需求的三個使用情境，使用獨立的 Docker Compose 環境與模擬平台。
+
+```bash
+cd e2e && corepack enable && pnpm install && pnpm exec playwright install chromium
+```
+
+```bash
+pnpm stack:up && pnpm test
+```
+
+CI（GitHub Actions）會跑 lint、後端測試、前端檢查與 Docker 建置；指向 `main` 的 PR 另外跑 E2E。
+
+## 部署
+
+用 Render Blueprint（`render.yaml`）＋ Neon 部署，步驟與日後維運見 [deploy](docs/deploy.md)。
+
+## 專案結構
+
+```text
+app/          後端：core 共用、m1_accounts～m5_publishing 五個模組、f_audit 稽核
+frontend/     前端單頁應用，與後端同源部署
+alembic/      資料庫 migration
+seeds/        開發用資料、建立第一位管理員
+tests/        unit、api、bdd（驗收例子）
+e2e/          Playwright 端對端測試
+spec/         ERD（DBML）與 30 個功能的驗收規格（Gherkin）
+docs/         需求、架構、資料模型、API 等設計文件
+```
+
+## 文件
+
+| 文件 | 內容 |
+|---|---|
+| [requirements.md](docs/requirements.md) | 需求規格：角色、情境、FR、BR、NFR、MVP 範圍 |
+| [architecture.md](docs/architecture.md) | 系統架構：模組分工、發佈引擎、平台串接、安全、測試 |
+| [data-model.md](docs/data-model.md) | 資料表欄位、交易與併發 |
+| [api-design.md](docs/api-design.md) | API 端點與錯誤碼 |
+| [foundation-plan.md](docs/foundation-plan.md) | 原型的設計決策與待查證事項 |
+| [spec-issues.md](docs/spec-issues.md) | 規格衝突與原型先做的決定（待小組確認） |
+| [deploy.md](docs/deploy.md) | 部署與維運 |
+| [team-rules.md](docs/team-rules.md) | 團隊協作規範 |
+| [issue-workflow.md](docs/issue-workflow.md) | Issue 撰寫規範 |
+
+FR、BR、NFR 的編號以 `docs/requirements.md` 為準。規格有疑問時開 `spec-question` issue 討論，決定後再更新文件。
+
+---
 
 ## Project Info
 
@@ -14,7 +125,7 @@
 
 | 姓名 | 主要負責 |
 |---|---|
-| 趙徊智 | 平台串接（Threads／Bluesky Adapter）、發佈與重試流程 |
+| 趙徊智 | 平台串接（Threads、Instagram、Discord Adapter）、發佈與重試流程 |
 | 傅資涵 | 需求與提案文件、RESTful API Design、OpenAPI Contract |
 | 蘇文伶 | 軟體架構、Data Model／ERD、資料庫設計 |
 | 詹皓宇 | 貼文管理與排程核心邏輯 |
@@ -24,68 +135,30 @@
 
 ## Problem Statement
 
-學生社團通常同時經營多個社群平台帳號，例如 Threads、Facebook 粉專、Bluesky，用來發佈活動公告、招生資訊與成果分享。同一則公告必須由幹部逐一登入各平台、重複貼上相同內容，不但耗時，也容易漏發某個平台、各平台內容版本不一致，或錯過預定的發佈時間。
-
-MediAgent 讓社團幹部在同一個地方撰寫一次貼文，選擇要發佈的平台，系統即可立即或依排程時間同步發佈到各平台，並記錄每個平台的發佈結果。
+學生社團通常同時經營 Threads、Instagram、Discord 等多個平台帳號。同一則公告要由幹部逐一登入各平台重複貼上，不但耗時，也容易漏發、內容不一致或錯過預定時間。MediAgent 讓幹部在同一個地方寫一次貼文，立即或依排程同步發佈，並記錄每個平台的結果。
 
 ## Target Users
 
-- **社團幹部（主要使用者）**：負責撰寫並發佈社團公告的公關、宣傳幹部
-- **社團管理者**：負責連結社團的各平台官方帳號、管理哪些幹部可以使用系統
+只開放給管理員授權的社團幹部，一般社員沒有帳號。
+
+| 角色 | 通常是 | 可以做的事 |
+|---|---|---|
+| 管理員 | 社長、公關長 | 管理平台帳號與幹部帳號，並有發佈者的所有權限 |
+| 發佈者 | 公關、文書 | 撰寫、發佈與排程貼文 |
+| 撰稿者 | 新進幹部、美宣 | 撰寫自己的貼文，不能發佈或為草稿設定排程 |
 
 ## MVP Scope
 
-1. 帳號與權限管理：支援註冊、登入，以及 Admin／Editor 角色權限
-2. 社群帳號管理：支援社群平台帳號的連結、查看與移除
-3. 多平台串接：首階段支援 Threads、Bluesky，並採 Adapter 架構保留擴充性
-4. 貼文草稿管理：支援貼文的新增、查詢、修改與刪除
-5. 貼文同步發佈：支援立即發佈與排程發佈至已連結平台
-6. 發佈結果與重試：記錄各平台發佈狀態，並支援失敗平台重新發佈
-7. 貼文內容範圍：MVP 階段僅支援純文字貼文，圖片、影片等多媒體內容暫不納入範圍，對應 FR-01～FR-13
+依 [requirements.md](docs/requirements.md) 第 8 節：
 
-## Extension Features（延伸功能，視進度實作）
+1. 支援 Threads、Instagram、Discord，以 Adapter 架構保留擴充性
+2. 文字貼文可附一張 JPEG；Instagram 必須附圖，比例不符時自動從中間裁切
+3. 發佈前可預覽各平台的樣子
+4. 帳號由管理員建立，不開放自行註冊
+5. Threads、Instagram 以平台授權連結，Discord 以 Webhook 連結；授權到期由管理員重新連結
+6. 立即發佈、排程、重試都在背景執行，並有逾時恢復
+7. 稽核紀錄、登入安全事件、平台授權事件、發佈紀錄變更歷程
 
-1. AI 貼文改寫：依不同平台的字數限制與內容風格自動調整貼文，經使用者確認後發佈
-2. AI 留言自動回覆：定期取得新留言，依預設語氣與回覆規則產生回覆，並支援自動／手動模式切換
-3. 更多社群平台：擴充支援 Facebook 粉專、Discord、Telegram 等平台
-4. 多媒體貼文與 Instagram：支援圖片上傳與圖片貼文，進一步整合 Instagram 發佈功能
-5. 發佈成效統計：彙整各平台貼文的按讚、留言等互動數據，提供成效追蹤與比較
+## Extension Features
 
----
-
-## 系統規格文件導讀
-
-本專案之詳細需求規格、系統架構、資料庫模型、API 合約與驗收測試規格已完整定義於 `docs/` 與 `spec/` 目錄中：
-
-| 檔案 | 內容 |
-|---|---|
-| `docs/requirements.md` | 需求規格：角色權限、資料、功能需求（FR）、商業規則（BR）、非功能需求（NFR）、MVP 範圍、待確認事項 |
-| `docs/architecture.md` | 系統架構：部署與開發環境、模組分工（M1～M5、F、D）、發佈引擎、平台串接、安全、測試架構、架構決策紀錄 |
-| `docs/data-model.md` | 資料模型：13 張資料表的完整欄位、英文代碼對照、各表由哪個模組寫入、交易與併發 |
-| `docs/api-design.md` | API 設計：35 個端點、錯誤碼、前後端共同遵守的合約 |
-| `docs/team-rules.md` | 團隊協作規範：模組分工、Sprint 時程、技術棧、Git 流程、命名與分層、測試與完成的定義、繳交、密鑰管理 |
-| `docs/issue-workflow.md` | Issue 撰寫規範與模板：如何把功能拆成可開發的 issue |
-| `spec/erm.dbml` | 業務資料模型（DBML），可貼到 [dbdiagram.io](https://dbdiagram.io) 檢視 ER 圖 |
-| `spec/features/*.feature` | 30 個功能的驗收規格（Gherkin），共 452 個例子，以 pytest-bdd 執行 |
-
-### 建議閱讀順序
-
-1. **所有人**：`docs/requirements.md` 第 1～3 節（問題、角色、情境）→ `docs/team-rules.md`
-2. **後端**：`docs/architecture.md` → `docs/data-model.md` → `docs/api-design.md` → 自己模組負責的 `spec/features/`
-3. **前端**：`docs/api-design.md` → `docs/requirements.md` 第 2.1 節（角色權限）、第 4.7 節（平台限制）
-4. **開 issue 前**：`docs/issue-workflow.md`
-
-### 閱讀慣例
-
-- **編號**：FR-xx、BR-xx、NFR-xx 以 `docs/requirements.md` 為準，其他文件與 issue 一律引用這些編號。
-- **「需求 4.3」**：指 `docs/requirements.md` 第 4.3 節。
-- **文件間引用**：《mediagent 資料模型》＝`docs/data-model.md`、《mediagent API 設計》＝`docs/api-design.md`、《mediagent 系統架構設計》＝`docs/architecture.md`、《mediagent 團隊協作規範》＝`docs/team-rules.md`、《mediagent Issue 撰寫規範》＝`docs/issue-workflow.md`。
-- **`#TODO`**：feature 中尚待外部資料查證的規則（如各平台字數算法、圖片尺寸限制）。
-- **圖表**：架構文件使用 Mermaid，在 GitHub 或安裝 Mermaid 擴充套件的 VS Code 中可直接顯示。
-
-### 尚待決定
-
-- `docs/requirements.md` 第 10 節：異常通知、幹部自行改密碼、PNG 轉檔等 6 項。
-- `docs/api-design.md` 第 5 節：API 層面暫定的處理方式。
-
-規格有疑問或需修改時，請開 `spec-question` issue 討論，決定後再更新文件（見 `docs/team-rules.md`）。
+不在 MVP 範圍（需求第 9 節）：多張圖片與影片、各平台客製內容、送審流程、授權自動刷新、管理員雙重驗證、AI 改寫與留言回覆、Bluesky 等更多平台、發佈成效統計。
