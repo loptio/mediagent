@@ -115,7 +115,7 @@ Response：
 | 35 | GET | `/health` | 公開 | 200 | — | 維運 | D |
 
 - `/internal/*` 需帶 `X-Cron-Secret`，不列入公開文件（`include_in_schema=False`）。
-- 本機開發另有 `GET /media/{storage_key}` 提供本機圖片（只在 `MEDIA_STORAGE_BACKEND=local` 時啟用）。
+- `GET /media/{storage_key}` 提供貼文圖片：`local` 讀檔案、`db` 讀 `media_blob` 表、`s3` 轉址（307）到物件儲存的公開網址；不需要登入。Threads、Instagram 發文時直接從圖片的公開網址下載。
 
 ---
 
@@ -210,7 +210,7 @@ Request `{"status": "disabled"}` 或 `{"status": "active"}`。停用時同時撤
 // 12. Request：首次連結不帶 platform_account_id；重新連結帶入
 {"platform": "instagram", "platform_account_id": 7}
 // Response 200
-{"authorization_url": "https://www.instagram.com/oauth/authorize?...&state=..."}
+{"authorization_url": "https://www.facebook.com/v27.0/dialog/oauth?...&config_id=...&state=..."}
 ```
 
 1. 前端將瀏覽器導向 `authorization_url`。
@@ -219,7 +219,8 @@ Request `{"status": "disabled"}` 或 `{"status": "active"}`。停用時同時撤
 
 | 錯誤（回傳於 `result`） | 情境 | 規則 |
 |---|---|---|
-| `PLATFORM_AUTH_FAILED` | 使用者拒絕授權或平台授權失敗 | BR-37 |
+| `PLATFORM_AUTH_FAILED` | 使用者拒絕授權或平台授權失敗；Instagram 授權時沒有分享、或分享了不只一個 Instagram 帳號 | BR-37 |
+| `VERIFICATION_UNAVAILABLE` | 暫時連不上平台，無法確認授權（原型新增） | 4.5.2、BR-37 |
 | `PLATFORM_ID_MISMATCH` | 重新連結時平台識別碼不同 | BR-38 |
 | `PLATFORM_ACCOUNT_NAME_TAKEN` | 同平台已有相同帳號名稱的未移除帳號（不記錄平台授權事件） | 4.2、BR-38 |
 
@@ -470,6 +471,7 @@ Request `{"scheduled_at": "2026-10-06T04:00:00Z"}`。草稿改為已排程並建
 | 422 | `IMAGE_TOO_LARGE` | 超過 8,000,000 位元組 | BR-04 |
 | 422 | `IMAGE_DIMENSION_INVALID` | 寬高不符合目標平台限制 | 4.3.1 |
 | 422 | `IMAGE_REQUIRED_FOR_INSTAGRAM` | 目標含 Instagram 但沒有圖片 | BR-05 |
+| 422 | `IMAGE_URL_NOT_PUBLIC` | 目標含 Threads 或 Instagram，但圖片網址不是平台連得到的公開 https 網址（原型新增） | 4.3.1 |
 | 422 | `NO_TARGET` | 沒有目標平台帳號 | BR-07、BR-46 |
 | 422 | `SCHEDULED_POST_REQUIRES_TARGET` | 已排程貼文清空目標 | BR-07 |
 | 422 | `TARGET_NOT_AVAILABLE` | 目標不存在或已移除 | BR-08 |
