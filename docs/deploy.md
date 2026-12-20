@@ -41,7 +41,7 @@
 
 ## 4. Render：用 Blueprint 建立服務
 
-1. 在 [Render](https://render.com/) 選 **+ New → Blueprint**（**不要**用 New Web Service 手動建立），選 `loptio/mediagent-lab`。Render 會讀 `render.yaml`。repo 是私有的：授權 GitHub 前先確認瀏覽器登入的是有這個 repo 權限的帳號（`loptio`）。
+1. 在 [Render](https://render.com/) 選 **+ New → Blueprint**（**不要**用 New Web Service 手動建立），選 `loptio/mediagent`（正式 repo 的 `main` 分支；最早的原型服務建立於 `loptio/mediagent-lab`，可直接在原服務 **Settings → Repository** 換綁至 `loptio/mediagent` 以保留原網址與全部環境變數）。Render 會讀 `render.yaml`。授權 GitHub 前先確認瀏覽器登入的是有 repo 權限的帳號（`loptio`）。
 2. 依提示填入標示為需要手動填寫的值：
 
 | 變數 | 填什麼 |
