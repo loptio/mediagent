@@ -69,7 +69,7 @@
   - **Discord**：Webhook 官方網域白名單、停用重新導向（防 SSRF）、`?wait=true` 取回真實訊息永久連結。
   - **Threads**：Meta OAuth 2.0 授權（60 天效期、支援過期前重新連結）與兩段式容器發佈。
   - **Instagram**：Meta Business 統一登入（非過期系統權杖、強制單一專業帳號），搭配自動轉 JPEG、EXIF 轉正、MPO 重編碼與 4:5～1.91:1 自動中心裁切。
-- **三段式防重複發佈引擎（M4 / M5）**：`begin`（`SELECT ... FOR UPDATE SKIP LOCKED` 270 秒租約鎖）→ `check`（單筆 3 分鐘逾時保護）→ `finalize`；部分平台失敗時標記 `PARTIALLY_FAILED`，重試只補發失敗目標、逾時恢復一律先向平台查詢結果，避免重複發文。
+- **三步防重複發佈引擎（M4 / M5）**：每個平台拆成 `begin`（建立平台 container，`request_ref` 立即寫入資料庫）→ `check`（只查詢、可重試，`READY` 才往下；建立加等待單筆總時限 3 分鐘）→ `finalize`（正式發佈並寫回貼文連結）；開始之前先認領：排程掃描以 `SELECT ... FOR UPDATE SKIP LOCKED` 跳過別人鎖住的貼文，每筆紀錄再以 270 秒租約避免兩個執行者同時處理。部分平台失敗時標記 `PARTIALLY_FAILED`，重試只補發失敗目標、逾時恢復一律先向平台查詢結果，避免重複發文。
 - **不可竄改稽核與資料模型（D / F）**：PostgreSQL 17 共 14 張資料表，其中 5 張稽核／歷程／事件表以資料庫 Trigger 強制 Append-Only（禁止 `UPDATE`／`DELETE`），並以 `global_event_seq` 支援跨表穩定分頁查詢。
 - **品質與五階段 CI**：後端 Pytest **859 passed**（BDD 447 passed / 4 已知規格衝突 xfailed / 1 非同步 skipped）、前端 Vitest **31 passed**、Playwright E2E **4 項瀏覽器實測**覆蓋三大情境；GitHub Actions 涵蓋 `Lint`、`Tests`、`Frontend`、`Docker build`、`E2E`。
 
