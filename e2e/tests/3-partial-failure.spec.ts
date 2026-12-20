@@ -72,7 +72,13 @@ test('Instagram 暫時無法連線 → 部分失敗 → 重試只重送 Instagra
       await expect(resultRow(page, account.name).locator('td').nth(2)).toHaveText(firstPublished[account.name])
     }
     // 變更歷程：只有 Instagram 有「重試發佈」，Threads 與 Discord 各只有一次「發佈貼文：成功」
-    await page.getByText('變更歷程', { exact: true }).click()
+    // 變更歷程預設可能已展開，先確認摺疊狀態再點擊，避免已展開時誤點成收合
+    const historyItem = page.locator('.el-collapse-item', { hasText: '變更歷程' })
+    await expect(historyItem).toBeVisible()
+    const isExpanded = await historyItem.evaluate((el) => el.classList.contains('is-active'))
+    if (!isExpanded) {
+      await historyItem.getByText('變更歷程', { exact: true }).click()
+    }
     const history = page.locator('.el-timeline')
     await expect(history.locator('.el-timeline-item').filter({ hasText: '重試發佈：成功' })).toHaveCount(1)
     await expect(history.locator('.el-timeline-item').filter({ hasText: '重試發佈：成功' })).toContainText(instagram.name)
